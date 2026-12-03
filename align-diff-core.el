@@ -640,14 +640,55 @@ worth running once the typing has stopped, and that is what idleness says."
 
 ;;; Showing them
 
-(defun align-diff-show (old new backend &optional properties)
+(defun align-diff-read (old new &optional backend)
+  "Return a reading of buffer OLD against buffer NEW, to show later.
+BACKEND defaults to `align-diff-backend'.  Reading touches no window, so it
+can be done ahead of showing, and `align-diff-show-reading' shows it."
+  (let ((old (get-buffer old))
+        (new (get-buffer new))
+        (backend (or backend align-diff-backend)))
+    (unless (and (buffer-live-p old) (buffer-live-p new))
+      (error "Both sides must be live buffers"))
+    (list :backend backend
+          :old old
+          :new new
+          ;; The text both sides had when they were read, which is all a
+          ;; reading depends on.
+          :old-tick (buffer-chars-modified-tick old)
+          :new-tick (buffer-chars-modified-tick new)
+          :reading (align-diff--read backend old new))))
+
+(defun align-diff-read-current-p (read)
+  "Return non-nil when READ, from `align-diff-read', still holds for its buffers.
+Nil once either buffer is killed or its text has changed since."
+  (let ((old (plist-get read :old))
+        (new (plist-get read :new)))
+    (and (buffer-live-p old)
+         (buffer-live-p new)
+         (eql (buffer-chars-modified-tick old) (plist-get read :old-tick))
+         (eql (buffer-chars-modified-tick new) (plist-get read :new-tick)))))
+
+(defun align-diff-show-reading (read &optional properties)
+  "Show the two buffers of READ, from `align-diff-read', side by side.
+PROPERTIES are carried on the session.  Return the session.
+
+A READ that no longer holds for its buffers is read again first, so the
+session is always aligned by the text the buffers have now."
+  (align-diff-show (plist-get read :old) (plist-get read :new)
+                   (plist-get read :backend) properties
+                   (and (align-diff-read-current-p read)
+                        (plist-get read :reading))))
+
+(defun align-diff-show (old new backend &optional properties reading)
   "Show buffers OLD and NEW side by side, read by BACKEND.
-PROPERTIES are carried on the session.  Return the session."
+PROPERTIES are carried on the session.  Return the session.
+READING is BACKEND's reading of the two when it is already at hand, and the
+two are read when it is nil."
   (let ((old (get-buffer old))
         (new (get-buffer new)))
     (unless (and (buffer-live-p old) (buffer-live-p new))
       (error "Both sides must be live buffers"))
-    (let* ((reading (align-diff--read backend old new))
+    (let* ((reading (or reading (align-diff--read backend old new)))
            (session (align-buffer-show
                      old new (align-diff-reading-pairs reading)
                      (append (list :align-diff t

@@ -184,6 +184,51 @@ side of the boundary, so the lines are what these count."
                                '((1 . 1) (3 . 2)))))
             (align-buffer-quit session)))))))
 
+(ert-deftest align-diff-test-a-difference-read-ahead-is-shown-without-reading-again ()
+  "A reading made before the session is the one it shows."
+  (let ((read 0))
+    (align-diff-tests--with-backend (lambda (&rest buffers)
+                                      (setq read (1+ read))
+                                      (apply #'align-diff-tests--reading
+                                             buffers))
+      (align-diff-tests--with-buffers "one\ntwo\nthree\n" "one\nthree\n"
+        (let* ((ahead (align-diff-read old new))
+               (session (align-diff-show-reading ahead)))
+          (unwind-protect
+              (progn
+                (should (= read 1))
+                (should (equal (align-diff--property session :align-diff-pairs)
+                               '((1 . 1) (3 . 2)))))
+            (align-buffer-quit session)))))))
+
+(ert-deftest align-diff-test-a-difference-read-before-an-edit-is-read-again ()
+  "Text changed since the reading was made is read afresh when shown."
+  (align-diff-tests--with-buffers "one\ntwo\nthree\n" "one\ntwo\nthree\n"
+    (let ((ahead (align-diff-read old new 'diff)))
+      (should (align-diff-read-current-p ahead))
+      (with-current-buffer new
+        (goto-char (point-min))
+        (forward-line 1)
+        (delete-region (point) (line-beginning-position 2)))
+      (should-not (align-diff-read-current-p ahead))
+      (let ((session (align-diff-show-reading ahead)))
+        (unwind-protect
+            (should (equal (align-diff--property session :align-diff-pairs)
+                           '((1 . 1) (3 . 2))))
+          (align-buffer-quit session))))))
+
+(ert-deftest align-diff-test-a-difference-read-ahead-keeps-its-backend ()
+  "A session shown from a reading is read again the way that reading was."
+  (align-diff-tests--with-backend #'align-diff-tests--reading
+    (align-diff-tests--with-buffers "one\ntwo\nthree\n" "one\nthree\n"
+      (let ((ahead (align-diff-read old new)))
+        (let* ((align-diff-backend 'diff)
+               (session (align-diff-show-reading ahead)))
+          (unwind-protect
+              (should (eq (align-diff--session-backend session)
+                          'align-diff-tests))
+            (align-buffer-quit session)))))))
+
 
 ;;; Reading the hunk headers
 
